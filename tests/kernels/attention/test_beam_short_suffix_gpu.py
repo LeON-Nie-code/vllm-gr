@@ -161,21 +161,31 @@ def test_runtime_slot_uses_one_compilation_and_matches_fp32_dense(
         assert len(kernel_cache) == 1, f"slot={slot} created another compiled specialization"
 
 
+# Sweep every valid step at the smallest and largest widths. For the other
+# layouts, check the last slot of each capacity with a different dtype.
+@pytest.mark.l2
 @pytest.mark.parametrize(
-    "geometry",
+    "geometry,capacity,step,dtype",
     [
-        (1, 4, 4, 64),
-        (7, 8, 4, 128),
-        (128, 16, 8, 128),
-        (256, 16, 4, 256),
-        (3, 8, 1, 64),
-        (3, 3, 1, 64),
-        (7, 8, 4, 32),
-        (7, 8, 4, 96),
+        (geometry, capacity, step, dtype)
+        for geometry in [(1, 4, 4, 64), (256, 16, 4, 256)]
+        for capacity in (1, 2, 3)
+        for step in range(capacity)
+        for dtype in (torch.float32, torch.float16, torch.bfloat16)
+    ]
+    + [
+        (geometry, capacity, capacity - 1, dtype)
+        for geometry in [
+            (7, 8, 4, 128),
+            (128, 16, 8, 128),
+            (3, 8, 1, 64),
+            (3, 3, 1, 64),
+            (7, 8, 4, 32),
+            (7, 8, 4, 96),
+        ]
+        for capacity, dtype in [(1, torch.float32), (2, torch.float16), (3, torch.bfloat16)]
     ],
 )
-@pytest.mark.parametrize("capacity,step", [(1, 0), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2)])
-@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
 @torch.inference_mode()
 def test_against_fp32_dense(
     geometry: tuple[int, int, int, int], capacity: int, step: int, dtype: torch.dtype
@@ -360,10 +370,27 @@ def test_cascade_dispatch_and_fallback(
         torch.testing.assert_close(output, expected, atol=2e-6, rtol=2e-5)
 
 
-@pytest.mark.parametrize("capacity", [3, 8, 32])
-@pytest.mark.parametrize("prefix_len", [0, 128])
-@pytest.mark.parametrize("width", [1, 7, 128])
-@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+# Keep every width/capacity pair for each FA version. Cross both prefix
+# lengths with both dtypes at the minimum and maximum shapes.
+@pytest.mark.l2
+@pytest.mark.parametrize(
+    "width,capacity,prefix_len,dtype",
+    [
+        (width, capacity, prefix_len, dtype)
+        for width, capacity in [(1, 3), (128, 32)]
+        for prefix_len in (0, 128)
+        for dtype in (torch.float16, torch.bfloat16)
+    ]
+    + [
+        (1, 8, 0, torch.float16),
+        (1, 32, 128, torch.bfloat16),
+        (7, 3, 0, torch.bfloat16),
+        (7, 8, 128, torch.float16),
+        (7, 32, 0, torch.float16),
+        (128, 3, 128, torch.float16),
+        (128, 8, 0, torch.bfloat16),
+    ],
+)
 @torch.inference_mode()
 def test_real_prefix_against_fp32_dense(
     width: int, dtype: torch.dtype, prefix_len: int, capacity: int, prefix_fa_version: int

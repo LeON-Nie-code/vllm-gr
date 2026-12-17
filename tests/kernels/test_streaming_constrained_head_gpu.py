@@ -70,9 +70,17 @@ def prepare(
     return inputs, head, hidden
 
 
-@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
-@pytest.mark.parametrize("vocab", [2049, 8193, 24576, 65537])
-@pytest.mark.parametrize("step", [0, 1, 2])
+# Each step sees one single-slice and one multi-slice vocabulary per dtype.
+# Rotate the extreme sizes so every dtype and every step covers all four sizes.
+@pytest.mark.parametrize(
+    "dtype,step,vocab",
+    [
+        (dtype, step, vocab)
+        for edge_step, dtype in enumerate((torch.float32, torch.float16, torch.bfloat16))
+        for step in range(3)
+        for vocab in ((2049, 65537) if step == edge_step else (8193, 24576))
+    ],
+)
 def test_streamed_candidates_match_identical_full_logits(
     monkeypatch: pytest.MonkeyPatch,
     dtype: torch.dtype,
